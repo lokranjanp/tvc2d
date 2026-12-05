@@ -11,7 +11,7 @@ python -m pip install -e '.[preview]'
 python -m planar_control dock --seed 7
 ```
 
-Use the arrow keys to accelerate in screen space and **Q** or **E** to rotate. Apply opposite input to slow down or hold **Space** to brake both drift and spin. Press **R** to restart and **Esc** to exit. The HUD shows speed, heading, and range to the active target. The thin teal vector shows velocity, and the short blue trail shows a slide command.
+The preview shows the spacecraft in profile. Left and right are horizontal travel, and up and down change altitude relative to the zero line at the surface. The altitude scale is on the left. Use the arrow keys to accelerate and **Q** or **E** to pitch. Apply opposite input to slow down or hold **Space** to brake both drift and spin. Press **R** to restart and **Esc** to exit. The HUD shows altitude, speed, pitch, and range to the active target. Pitch is measured from the horizontal, with 0° pointing right and 90° pointing up. The thin teal vector shows velocity, and the short blue trail shows a slide command.
 
 ## Watch the trained policy
 
@@ -27,7 +27,7 @@ Replace `follow_path` with `dock`, `hover_turn`, or `stabilize` to watch the sam
 python -m planar_control follow_path --edit
 ```
 
-Choose a template from the tabs. Drag the amber start and teal goal to position them, and drag the small colored dots to set their headings. The editor uses the bundled policy by default. Pass `--policy PATH` to use another checkpoint.
+Choose a template from the tabs. Drag the amber start and teal goal to place them in the side view, and drag the small colored dots to set their pitch. The editor uses the bundled policy by default. Pass `--policy PATH` to use another checkpoint.
 
 - **Path** lets you drag any waypoint, click an empty spot to append a waypoint and make it the new goal, or right-click a waypoint to remove it.
 - **Dock** lets you move the start and dock independently and set the desired docking heading.
@@ -75,7 +75,7 @@ while True:
 env.close()
 ```
 
-`reset(seed=...)` reproduces the starting position, heading, and velocities for a given scenario. Pass `options={"randomize": False}` for the nominal start. Episode completion, station contact, or leaving the flight sector, route corridor, or station-keeping zone sets `terminated`. Reaching the scenario's step limit sets `truncated`. The `info` dict includes the outcome, target coordinates, number of targets reached, speed, heading, range to the current target, and fraction of the required settling interval completed.
+`reset(seed=...)` reproduces the starting position, heading, and velocities for a given scenario. Pass `options={"randomize": False}` for the nominal start. Episode completion, station contact, or leaving the flight sector, route corridor, or station-keeping zone sets `terminated`. Reaching the scenario's step limit sets `truncated`. The `info` dict includes the outcome, target coordinates, number of targets reached, speed, altitude, vertical speed, heading, range to the current target, and fraction of the required settling interval completed.
 
 For video or visual inspection, install the preview extra and use `render_mode="rgb_array"` or `render_mode="human"`. The RGB mode returns a `uint8` image in height, width, channel order. Human mode draws at 20 frames per second.
 

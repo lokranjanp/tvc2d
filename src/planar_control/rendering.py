@@ -28,12 +28,14 @@ SCALE = 48
 LEFT = 32
 TOP = 66
 ARENA = pygame.Rect(LEFT, TOP, int(ARENA_WIDTH * SCALE), int(ARENA_HEIGHT * SCALE))
-SIZE = (ARENA.right + LEFT, ARENA.bottom + 72)
+GROUND_DEPTH = 21
+FLIGHT_VIEW = pygame.Rect(0, ARENA.top, ARENA.right + LEFT, ARENA.height + GROUND_DEPTH)
+SIZE = (FLIGHT_VIEW.width, FLIGHT_VIEW.bottom + 72)
 
 BACKGROUND = (10, 16, 28)
 FLOOR = (9, 16, 31)
 CORRIDOR = (43, 96, 133)
-GRID = (31, 50, 72)
+ALTITUDE_GUIDE = (23, 41, 61)
 OUTLINE = (74, 107, 137)
 TEXT = (234, 242, 250)
 MUTED = (153, 174, 194)
@@ -59,31 +61,47 @@ def _star_positions() -> tuple[tuple[int, int, int], ...]:
     rng = Random(17)
     return tuple(
         (rng.randrange(ARENA.left, ARENA.right), rng.randrange(ARENA.top, ARENA.bottom), rng.randint(40, 120))
-        for _ in range(165)
+        for _ in range(105)
     )
 
 
 STARS = _star_positions()
 
 
-def paint_arena(surface: pygame.Surface) -> None:
+def paint_arena(surface: pygame.Surface, ruler_font: pygame.font.Font) -> None:
     old_clip = surface.get_clip()
     surface.set_clip(ARENA)
     surface.fill(FLOOR, ARENA)
+    for band in range(56):
+        strength = band * band / 55**2
+        color = (9 + round(5 * strength), 16 + round(14 * strength), 31 + round(20 * strength))
+        surface.fill(color, pygame.Rect(ARENA.left, ARENA.bottom - 56 + band, ARENA.width, 1))
     for x, y, light in STARS:
-        pygame.draw.circle(surface, (light, light + 12, light + 22), (x, y), 1 if light < 111 else 2)
+        pygame.draw.circle(surface, (light, light + 12, light + 22), (x, y), 1)
 
-    planet = (ARENA.right + 28, ARENA.bottom + 150)
-    pygame.draw.circle(surface, (16, 36, 59), planet, 301, width=6)
-    pygame.draw.circle(surface, (27, 57, 82), planet, 295, width=4)
-    pygame.draw.circle(surface, (13, 30, 49), planet, 291)
-    pygame.draw.circle(surface, (21, 45, 63), (planet[0] + 20, planet[1] + 57), 279, width=1)
-    for x in range(1, int(ARENA_WIDTH)):
-        for y in range(1, int(ARENA_HEIGHT)):
-            point = _pixel(x, y)
-            pygame.draw.circle(surface, GRID, point, 1)
+    levels = range(0, int(ARENA_HEIGHT), 2)
+    for altitude in levels[1:]:
+        _, y = _pixel(0, altitude)
+        pygame.draw.line(surface, ALTITUDE_GUIDE, (ARENA.left, y), (ARENA.right, y))
     pygame.draw.rect(surface, OUTLINE, ARENA, width=1)
     surface.set_clip(old_clip)
+
+    ground = pygame.Rect(ARENA.left, ARENA.bottom, ARENA.width, GROUND_DEPTH)
+    surface.fill((24, 37, 51), ground)
+    ridge = (7, 5, 9, 4, 5, 13, 6, 7, 14, 10, 4, 11, 7, 5, 11, 6)
+    spacing = (ground.width - 1) / (len(ridge) - 1)
+    terrain = [(ground.left + round(index * spacing), ground.top + y) for index, y in enumerate(ridge)]
+    terrain += [(ground.right - 1, ground.bottom - 1), (ground.left, ground.bottom - 1)]
+    pygame.draw.polygon(surface, (39, 54, 68), terrain)
+    pygame.draw.line(surface, (87, 138, 161), ground.topleft, (ground.right - 1, ground.top))
+
+    ruler_header = ruler_font.render("ALT", True, MUTED)
+    surface.blit(ruler_header, ruler_header.get_rect(midright=(ARENA.left - 5, ARENA.top + 14)))
+    for altitude in levels:
+        _, y = _pixel(0, altitude)
+        label = ruler_font.render(str(altitude), True, MUTED)
+        surface.blit(label, label.get_rect(midright=(ARENA.left - 10, y)))
+        pygame.draw.line(surface, OUTLINE, (ARENA.left - 6, y), (ARENA.left, y))
 
 
 def _oriented_points(
@@ -91,41 +109,47 @@ def _oriented_points(
 ) -> list[tuple[int, int]]:
     x, y = origin
     c, s = cos(angle), sin(angle)
-    return [(round(x + fore * c - side * s), round(y - fore * s - side * c)) for fore, side in outline]
+    return [(round(x + fore * c - up * s), round(y - fore * s - up * c)) for fore, up in outline]
 
 
 def paint_dock(surface: pygame.Surface, center: tuple[int, int], angle: float) -> None:
     offset = round(DOCK_BODY_OFFSET * SCALE)
     body = _oriented_points(center, angle, ((offset, 0),))[0]
     radius = round(DOCK_BODY_RADIUS * SCALE)
-    for side in (-1, 1):
-        panel = ((offset - 9, side * 25), (offset + 9, side * 25),
-                 (offset + 12, side * 52), (offset - 12, side * 52))
-        points = _oriented_points(center, angle, panel)
-        pygame.draw.polygon(surface, (31, 73, 112), points)
-        pygame.draw.lines(surface, (74, 134, 163), True, points, width=1)
-        arm = _oriented_points(center, angle, ((4, side * 17), (offset, side * 10)))
+    mast = _oriented_points(center, angle, ((offset, 22), (offset, 48)))
+    pygame.draw.line(surface, OUTLINE, *mast, width=2)
+    panel = ((offset - 38, 46), (offset + 39, 46), (offset + 39, 53), (offset - 38, 53))
+    points = _oriented_points(center, angle, panel)
+    pygame.draw.polygon(surface, (34, 77, 114), points)
+    pygame.draw.lines(surface, (74, 134, 163), True, points)
+    for edge in (-1, 1):
+        arm = _oriented_points(center, angle, ((4, edge * 14), (offset, edge * 12)))
         pygame.draw.line(surface, (68, 136, 146), *arm, width=2)
         pygame.draw.circle(surface, TARGET, arm[0], 3)
     pygame.draw.circle(surface, (28, 53, 71), body, radius)
     pygame.draw.circle(surface, OUTLINE, body, radius, width=2)
-    pygame.draw.circle(surface, (50, 79, 100), body, radius - 8, width=1)
-    pygame.draw.circle(surface, (81, 146, 159), body, 5)
+    sill = _oriented_points(center, angle, ((offset - 24, -9), (offset + 24, -9)))
+    pygame.draw.line(surface, OUTLINE, *sill)
+    windows = tuple((offset + x, 4) for x in (-15, -5, 5, 15))
+    for window in _oriented_points(center, angle, windows):
+        pygame.draw.circle(surface, (106, 174, 186), window, 3)
 
 
 def paint_craft(surface: pygame.Surface, center: tuple[int, int], angle: float) -> None:
-    for side in (-1, 1):
-        pod = ((-12, side * 5), (2, side * 5), (1, side * 14), (-11, side * 14))
-        points = _oriented_points(center, angle, pod)
-        pygame.draw.polygon(surface, (52, 80, 101), points)
-        pygame.draw.lines(surface, (104, 151, 170), True, points, width=1)
-    hull = ((-14, -7), (5, -8), (16, -4), (19, 0), (16, 4), (5, 8), (-14, 7), (-16, 0))
+    tail = ((-21, -7), (-14, -5), (-14, 4), (-21, 7))
+    tail_points = _oriented_points(center, angle, tail)
+    pygame.draw.polygon(surface, (73, 106, 126), tail_points)
+    pygame.draw.lines(surface, (121, 160, 177), True, tail_points)
+    hull = ((-15, -8), (7, -8), (17, -4), (21, 0), (12, 7), (3, 11), (-9, 10), (-15, 4))
     hull_points = _oriented_points(center, angle, hull)
     pygame.draw.polygon(surface, (182, 204, 217), hull_points)
     pygame.draw.lines(surface, TEXT, True, hull_points, width=1)
-    canopy = _oriented_points(center, angle, ((5, -5), (12, -3), (13, 0), (12, 3), (5, 5)))
+    canopy = _oriented_points(center, angle, ((4, 8), (11, 5), (15, 2), (5, 2)))
     pygame.draw.polygon(surface, (34, 91, 123), canopy)
-    light = _oriented_points(center, angle, ((17, 0),))[0]
+    for x in (-8, 5):
+        gear = _oriented_points(center, angle, ((x, -7), (x - 3, -12), (x + 2, -12)))
+        pygame.draw.lines(surface, (104, 151, 170), False, gear, width=2)
+    light = _oriented_points(center, angle, ((19, 0),))[0]
     pygame.draw.circle(surface, MARKER, light, 2)
 
 
@@ -142,12 +166,8 @@ def paint_drive(surface: pygame.Surface, center: tuple[int, int], x: float, y: f
     pygame.draw.aaline(surface, (144, 225, 251), root, tip)
 
 
-def heading_degrees(angle: float) -> int:
+def pitch_degrees(angle: float) -> int:
     return round(degrees(angle)) % 360
-
-
-def flight_readout(speed: float, heading: float, distance: float) -> str:
-    return f"SPD {speed:.2f}   HDG {heading_degrees(heading):03d}°   RNG {distance:.2f}"
 
 
 class ArenaRenderer:
@@ -159,7 +179,7 @@ class ArenaRenderer:
         if mode == "human":
             pygame.display.init()
             self._screen = pygame.display.set_mode(SIZE)
-            pygame.display.set_caption("Planar Flight")
+            pygame.display.set_caption("Planar Flight | Side view")
         pygame.font.init()
         self._clock = pygame.time.Clock()
         self._surface = pygame.Surface(SIZE)
@@ -175,10 +195,10 @@ class ArenaRenderer:
     def _draw_background(self) -> None:
         surface = self._background
         surface.fill(BACKGROUND)
-        paint_arena(surface)
+        paint_arena(surface, self._small_font)
         surface.blit(self._title_font.render(self._scenario.title, True, TEXT), (LEFT, 23))
-        controls = "Arrows  Slide    ·    Q/E  Turn    ·    Space  Brake    ·    R  Restart    ·    Esc  Exit"
-        surface.blit(self._font.render(controls, True, MUTED), (LEFT, ARENA.bottom + 44))
+        controls = "Arrows  Accelerate    ·    Q/E  Pitch    ·    Space  Brake    ·    R  Restart    ·    Esc  Exit"
+        surface.blit(self._font.render(controls, True, MUTED), (LEFT, FLIGHT_VIEW.bottom + 44))
 
     def _draw_targets(self, index: int) -> None:
         surface = self._surface
@@ -241,8 +261,9 @@ class ArenaRenderer:
 
         target_x, target_y = self._scenario.targets[target_index]
         readings = (
+            ("ALTITUDE", f"{y:.2f}"),
             ("SPEED", f"{hypot(vx, vy):.2f}"),
-            ("HEADING", f"{heading_degrees(angle):03d}°"),
+            ("PITCH", f"{pitch_degrees(angle):03d}°"),
             ("RANGE", f"{hypot(target_x - x, target_y - y):.2f}"),
         )
         for index, (label, value) in enumerate(readings):
@@ -255,14 +276,14 @@ class ArenaRenderer:
         else:
             status = OUTCOME_LABELS[outcome]
             color = TARGET if outcome == "success" else FAILURE
-        surface.blit(self._font.render(status, True, color), (LEFT, ARENA.bottom + 17))
+        surface.blit(self._font.render(status, True, color), (LEFT, FLIGHT_VIEW.bottom + 17))
         target_count = len(self._target_pixels)
         if target_index < target_count - 1:
             progress = f"Waypoint {target_index + 1} / {target_count}"
         else:
             progress = f"Settled  {settle_fraction:.0%}"
         progress_text = self._font.render(progress, True, MUTED)
-        surface.blit(progress_text, (ARENA.right - progress_text.get_width(), ARENA.bottom + 17))
+        surface.blit(progress_text, (ARENA.right - progress_text.get_width(), FLIGHT_VIEW.bottom + 17))
 
         if self._screen is None:
             return pygame.surfarray.array3d(surface).transpose(1, 0, 2).copy()

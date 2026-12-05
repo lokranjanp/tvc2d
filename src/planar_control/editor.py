@@ -10,6 +10,7 @@ from .rendering import (
     BACKGROUND,
     CORRIDOR,
     FAILURE,
+    FLIGHT_VIEW,
     LEFT,
     MARKER,
     MUTED,
@@ -20,8 +21,8 @@ from .rendering import (
     TARGET,
     TEXT,
     _pixel,
-    flight_readout,
     paint_arena,
+    paint_craft,
     paint_dock,
     pygame,
 )
@@ -37,11 +38,11 @@ TABS = {
     name: pygame.Rect(LEFT + index * 112, 18, 104, 32)
     for index, name in enumerate(TEMPLATE_NAMES)
 }
-EDITOR_SIZE = (SIZE[0], ARENA.bottom + 108)
-RUN_BUTTON = pygame.Rect(LEFT, ARENA.bottom + 57, 112, 32)
+EDITOR_SIZE = (SIZE[0], FLIGHT_VIEW.bottom + 108)
+RUN_BUTTON = pygame.Rect(LEFT, FLIGHT_VIEW.bottom + 57, 112, 32)
 EDIT_BUTTON = RUN_BUTTON.move(120, 0)
-RESET_BUTTON = pygame.Rect(LEFT + 120, ARENA.bottom + 57, 132, 32)
-LESS_SPIN = pygame.Rect(ARENA.right - 190, ARENA.bottom + 57, 32, 32)
+RESET_BUTTON = pygame.Rect(LEFT + 120, FLIGHT_VIEW.bottom + 57, 132, 32)
+LESS_SPIN = pygame.Rect(ARENA.right - 190, FLIGHT_VIEW.bottom + 57, 32, 32)
 MORE_SPIN = LESS_SPIN.move(158, 0)
 HANDLE_MARGIN = 0.9
 HANDLE_RADIUS = 13
@@ -226,7 +227,7 @@ class ScenarioEditor:
     def _draw_setup(self) -> None:
         setup = self._setup
         screen = self._screen
-        paint_arena(screen)
+        paint_arena(screen, self._ruler_font)
         screen.set_clip(ARENA)
         start = _pixel(*setup.start[:2])
         targets = [_pixel(*point) for point in setup.targets]
@@ -246,7 +247,8 @@ class ScenarioEditor:
         pygame.draw.line(screen, TARGET, goal, goal_tip, width=2)
         pygame.draw.line(screen, MARKER, start, start_tip, width=2)
         pygame.draw.circle(screen, TARGET, goal, 15, width=2)
-        pygame.draw.circle(screen, MARKER, start, 7)
+        paint_craft(screen, start, setup.start[2])
+        pygame.draw.circle(screen, MARKER, start, 4)
         pygame.draw.circle(screen, MARKER, start_tip, 5)
         pygame.draw.circle(screen, TARGET, goal_tip, 5)
         screen.set_clip(None)
@@ -261,17 +263,17 @@ class ScenarioEditor:
             self._label("Edit flight plan", (ARENA.right - 112, 27), MUTED)
         else:
             info = trial.info
-            readout = flight_readout(info["speed"], info["heading"], info["distance"])
+            readout = f"ALT {info['altitude']:.2f}   VY {info['vertical_speed']:+.2f}   RNG {info['distance']:.2f}"
             text = self._font.render(readout, True, TARGET)
             screen.blit(text, (ARENA.right - text.get_width(), 27))
         if trial is None:
             self._draw_setup()
-            help_text = "Drag markers and heading tips."
+            help_text = "Drag markers and pitch handles."
             if self._setup.is_route:
                 help_text = "Drag to move   ·   Click to append   ·   Right-click a waypoint to remove it"
-            legend = "Amber start   ·   Teal goal   ·   Small dots set headings"
-            self._label(self._warning or legend, (LEFT, ARENA.bottom + 10), FAILURE if self._warning else TEXT)
-            self._label(help_text, (LEFT, ARENA.bottom + 32), MUTED)
+            legend = "Amber start   ·   Teal goal   ·   Small dots set pitch"
+            self._label(self._warning or legend, (LEFT, FLIGHT_VIEW.bottom + 10), FAILURE if self._warning else TEXT)
+            self._label(help_text, (LEFT, FLIGHT_VIEW.bottom + 32), MUTED)
             self._button(RUN_BUTTON, "Run policy", active=True)
             self._button(RESET_BUTTON, "Reset template")
             if self._template == "stabilize":
@@ -280,9 +282,9 @@ class ScenarioEditor:
                 self._button(MORE_SPIN, "+")
         else:
             frame = trial.env.render()
-            arena_frame = frame[ARENA.top:ARENA.bottom, ARENA.left:ARENA.right]
-            pygame.surfarray.blit_array(self._arena_surface, arena_frame.transpose(1, 0, 2))
-            screen.blit(self._arena_surface, ARENA.topleft)
+            view = frame[FLIGHT_VIEW.top:FLIGHT_VIEW.bottom, FLIGHT_VIEW.left:FLIGHT_VIEW.right]
+            pygame.surfarray.blit_array(self._view_surface, view.transpose(1, 0, 2))
+            screen.blit(self._view_surface, FLIGHT_VIEW.topleft)
             if len(trial.trail) > 2:
                 screen.set_clip(ARENA)
                 pygame.draw.lines(screen, MARKER, False, trial.trail[:-1])
@@ -291,10 +293,10 @@ class ScenarioEditor:
             status = OUTCOME_LABELS.get(outcome, "In progress")
             elapsed = trial.info["elapsed_steps"] * STEP_SECONDS
             color = TEXT if outcome == "running" else TARGET if outcome == "success" else FAILURE
-            self._label(status, (LEFT, ARENA.bottom + 10), color)
+            self._label(status, (LEFT, FLIGHT_VIEW.bottom + 10), color)
             reached = trial.info["waypoints_reached"]
             metrics = f"{elapsed:.2f}s   ·   Reward {trial.reward:.2f}   ·   Targets {reached}/{len(self._setup.targets)}"
-            self._label(metrics, (LEFT, ARENA.bottom + 32), MUTED)
+            self._label(metrics, (LEFT, FLIGHT_VIEW.bottom + 32), MUTED)
             self._button(RUN_BUTTON, "Replay", active=True)
             self._button(EDIT_BUTTON, "Edit setup")
         pygame.display.flip()
@@ -303,10 +305,11 @@ class ScenarioEditor:
         pygame.display.init()
         try:
             self._screen = pygame.display.set_mode(EDITOR_SIZE)
-            pygame.display.set_caption("Planar Flight | Test planner")
+            pygame.display.set_caption("Planar Flight | Side-view planner")
             pygame.font.init()
             self._font = pygame.font.Font(None, 21)
-            self._arena_surface = pygame.Surface(ARENA.size)
+            self._ruler_font = pygame.font.Font(None, 17)
+            self._view_surface = pygame.Surface(FLIGHT_VIEW.size)
             clock = pygame.time.Clock()
             while True:
                 for event in pygame.event.get():

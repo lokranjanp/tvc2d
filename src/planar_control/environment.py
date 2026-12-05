@@ -203,6 +203,8 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
             "target": tuple(float(coordinate) for coordinate in self._targets[self._target_index]),
             "distance": self._distance,
             "speed": hypot(*self._rate[:2]),
+            "altitude": float(self._pose[1]),
+            "vertical_speed": float(self._rate[1]),
             "heading": float(self._pose[2]),
             "angle_error": self._angle_error,
             "settle_fraction": self._settle_fraction,

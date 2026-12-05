@@ -40,10 +40,10 @@ def main() -> None:
         import pygame
 
         if policy is not None:
-            pygame.display.set_caption("Planar Flight | Trained policy")
+            pygame.display.set_caption("Planar Flight | Side view | Trained policy")
             print("Trained policy active. Press R for another run or Esc to exit.", flush=True)
         else:
-            print("Arrows slide, Q/E turn, Space brakes, R restarts, and Esc exits.", flush=True)
+            print("Arrows accelerate, Q/E pitch, Space brakes, R restarts, and Esc exits.", flush=True)
 
         finished = False
         total_reward = 0.0
