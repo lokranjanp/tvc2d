@@ -21,6 +21,21 @@ python -m planar_control follow_path --policy models/planar_policy.json --seed 7
 
 Replace `follow_path` with `dock`, `hover_turn`, or `stabilize` to watch the same policy in another scenario. The window holds the final frame, and the terminal reports the outcome, reward, and simulated time. Press **R** for another start or **Esc** to exit.
 
+## Build a test scenario on screen
+
+```sh
+python -m planar_control follow_path --edit
+```
+
+Choose a template from the tabs. Drag the amber start and teal goal to position them, and drag the small colored dots to set their headings. The editor uses the bundled policy by default. Pass `--policy PATH` to use another checkpoint.
+
+- **Path** lets you drag any waypoint, click an empty spot to append a waypoint and make it the new goal, or right-click a waypoint to remove it.
+- **Dock** lets you move the start and dock independently and set the desired docking heading.
+- **Hover & turn** lets you move the station and set both the initial and desired headings.
+- **Stabilize** lets you choose the recovery location, initial and desired headings, and initial spin.
+
+Select **Run policy** to start at the exact edited pose. The amber trail shows the policy's actual motion. The preview reports the outcome, elapsed time, reward, and targets reached. **Replay** repeats the current setup, **Edit setup** returns to the editor, and **Reset template** restores the preset. Edits are kept per tab for the current editor session. Custom setups use the same task checks as the presets, so sharper turns and unusual start conditions can expose failures.
+
 ## Scenarios
 
 - `stabilize` starts the platform tilted and spinning. Recover its heading and hold still near the center for 0.8 simulated seconds.

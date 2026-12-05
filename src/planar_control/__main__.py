@@ -14,12 +14,25 @@ def main() -> None:
     parser.add_argument("scenario", nargs="?", choices=SCENARIOS, default="stabilize")
     parser.add_argument("--seed", type=int, help="Seed for the sequence of starting states.")
     parser.add_argument("--policy", type=Path, help="Play back this trained policy checkpoint.")
+    parser.add_argument("--edit", action="store_true", help="Set up custom scenarios and run the policy.")
     args = parser.parse_args()
 
+    policy_path = args.policy
+    if args.edit and policy_path is None:
+        policy_path = Path("models/planar_policy.json")
     try:
-        policy = PlanarPolicy.load(args.policy) if args.policy else None
+        policy = PlanarPolicy.load(policy_path) if policy_path is not None else None
     except (OSError, ValueError) as error:
         parser.error(str(error))
+
+    if args.edit and policy is not None:
+        try:
+            from .editor import ScenarioEditor
+
+            ScenarioEditor(args.scenario, policy).run()
+        except DependencyNotInstalled as error:
+            parser.exit(2, f"{error}\n")
+        return
 
     env = PlanarControlEnv(args.scenario, render_mode="human")
     try:

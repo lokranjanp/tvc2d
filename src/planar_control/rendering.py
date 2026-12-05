@@ -51,6 +51,15 @@ def _pixel(x: float, y: float) -> tuple[int, int]:
     return round(ARENA.left + x * SCALE), round(ARENA.bottom - y * SCALE)
 
 
+def paint_arena(surface: pygame.Surface) -> None:
+    surface.fill(FLOOR, ARENA)
+    for x in range(1, int(ARENA_WIDTH)):
+        pygame.draw.line(surface, GRID, _pixel(x, 0), _pixel(x, ARENA_HEIGHT))
+    for y in range(1, int(ARENA_HEIGHT)):
+        pygame.draw.line(surface, GRID, _pixel(0, y), _pixel(ARENA_WIDTH, y))
+    pygame.draw.rect(surface, OUTLINE, ARENA, width=1)
+
+
 class ArenaRenderer:
     def __init__(self, scenario: Scenario, mode: str, fps: int):
         self._scenario = scenario
@@ -73,12 +82,7 @@ class ArenaRenderer:
     def _draw_background(self) -> None:
         surface = self._background
         surface.fill(BACKGROUND)
-        surface.fill(FLOOR, ARENA)
-        for x in range(1, int(ARENA_WIDTH)):
-            pygame.draw.line(surface, GRID, _pixel(x, 0), _pixel(x, ARENA_HEIGHT))
-        for y in range(1, int(ARENA_HEIGHT)):
-            pygame.draw.line(surface, GRID, _pixel(0, y), _pixel(ARENA_WIDTH, y))
-        pygame.draw.rect(surface, OUTLINE, ARENA, width=1)
+        paint_arena(surface)
         surface.blit(self._title_font.render(self._scenario.title, True, TEXT), (LEFT, 23))
         controls = "R  Restart    |    Esc  Exit"
         surface.blit(self._font.render(controls, True, MUTED), (LEFT, ARENA.bottom + 44))
@@ -87,7 +91,7 @@ class ArenaRenderer:
         surface = self._surface
         targets = self._target_pixels
         active = targets[index]
-        if len(targets) > 1:
+        if self._scenario.is_route:
             route = (_pixel(*self._scenario.start[:2]), *targets)
             start = route[index]
             radius = round(TRACK_RADIUS * SCALE)

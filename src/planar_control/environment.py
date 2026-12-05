@@ -19,6 +19,7 @@ from .scenarios import (
     STATION_RADIUS,
     TRACK_RADIUS,
     WAYPOINT_RADIUS,
+    Scenario,
 )
 
 if TYPE_CHECKING:
@@ -42,7 +43,13 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
 
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": FRAMES_PER_SECOND}
 
-    def __init__(self, scenario: str = "stabilize", render_mode: str | None = None):
+    def __init__(
+        self,
+        scenario: str = "stabilize",
+        render_mode: str | None = None,
+        *,
+        configuration: Scenario | None = None,
+    ):
         super().__init__()
         if scenario not in SCENARIOS:
             raise ValueError(f"Unknown scenario {scenario!r}. Choose from {', '.join(SCENARIOS)}.")
@@ -53,7 +60,7 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
         self.render_mode = render_mode
         self.action_space = gym.spaces.Box(-1.0, 1.0, shape=(3,), dtype=np.float32)
         self.observation_space = gym.spaces.Box(-1.0, 1.0, shape=(13,), dtype=np.float32)
-        self._scenario = SCENARIOS[scenario]
+        self._scenario = SCENARIOS[scenario] if configuration is None else configuration
         self._targets = np.asarray(self._scenario.targets, dtype=np.float64)
         self._route_points = np.vstack((self._scenario.start[:2], self._targets))
         self._renderer: ArenaRenderer | None = None
@@ -144,7 +151,7 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
         position = self._pose[:2]
         if np.any(position < 0.0) or np.any(position > ARENA_SIZE):
             return "out_of_bounds"
-        if len(self._targets) > 1:
+        if self._scenario.is_route:
             start = self._route_points[self._target_index]
             end = self._targets[self._target_index]
             segment = end - start

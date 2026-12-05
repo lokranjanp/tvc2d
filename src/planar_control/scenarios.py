@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from math import pi
+from math import isfinite, pi
 
 ARENA_WIDTH = 14.0
 ARENA_HEIGHT = 9.0
@@ -22,6 +22,23 @@ class Scenario:
     settle_steps: int
     max_steps: int
     stay_near_target: bool = False
+    is_route: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.targets or (not self.is_route and len(self.targets) != 1):
+            raise ValueError("Set one or more targets for a path, or one target for another template.")
+        if len(self.start) != 3 or not all(isfinite(value) for value in self.start):
+            raise ValueError("The start needs a finite position and heading.")
+        if not isfinite(self.start_spin) or not isfinite(self.target_angle):
+            raise ValueError("The heading and spin must be finite.")
+        points = (self.start[:2], *self.targets)
+        for point in points:
+            if len(point) != 2 or not (0 <= point[0] <= ARENA_WIDTH and 0 <= point[1] <= ARENA_HEIGHT):
+                raise ValueError("Keep the start and all targets inside the arena.")
+        if self.is_route and any(start == end for start, end in zip(points, points[1:])):
+            raise ValueError("Separate consecutive path points.")
+        if self.settle_steps < 1 or self.max_steps < self.settle_steps:
+            raise ValueError("The time limit must cover the settling period.")
 
 
 SCENARIOS = {
@@ -33,6 +50,7 @@ SCENARIOS = {
         target_angle=0.0,
         settle_steps=10,
         max_steps=480,
+        is_route=True,
     ),
     "dock": Scenario(
         title="Dock on the marker",
