@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import atan2, cos, sin
+from math import atan2, cos, hypot, sin
 from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
@@ -12,6 +12,7 @@ from .scenarios import (
     ANGLE_TOLERANCE,
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    DOCK_BODY_RADIUS,
     POINT_TOLERANCE,
     SCENARIOS,
     SPEED_TOLERANCE,
@@ -20,6 +21,7 @@ from .scenarios import (
     TRACK_RADIUS,
     WAYPOINT_RADIUS,
     Scenario,
+    dock_body_center,
 )
 
 if TYPE_CHECKING:
@@ -31,15 +33,12 @@ Info = dict[str, Any]
 FRAMES_PER_SECOND = 20
 STEP_SECONDS = 1 / FRAMES_PER_SECOND
 ARENA_SIZE = np.array([ARENA_WIDTH, ARENA_HEIGHT])
-DAMPING = np.array([1.5, 1.5, 2.4])
-DRIVE_GAIN = np.array([3.8, 3.8, 8.0])
-RATE_SCALE = DRIVE_GAIN / DAMPING
-DECAY = np.exp(-DAMPING * STEP_SECONDS)
-DECAY_INTEGRAL = -np.expm1(-DAMPING * STEP_SECONDS) / DAMPING
+DRIVE_GAIN = np.array([2.4, 2.4, 4.0])
+RATE_SCALE = np.array([2.5, 2.5, 3.3])
 
 
 class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
-    """Control the translation and rotation of a marker in a fictional arena."""
+    """Fly a fictional spacecraft with independent slide and rotation controls."""
 
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": FRAMES_PER_SECOND}
 
@@ -63,6 +62,9 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
         self._scenario = SCENARIOS[scenario] if configuration is None else configuration
         self._targets = np.asarray(self._scenario.targets, dtype=np.float64)
         self._route_points = np.vstack((self._scenario.start[:2], self._targets))
+        self._dock_body = None
+        if self._scenario.has_dock:
+            self._dock_body = dock_body_center(self._scenario.targets[-1], self._scenario.target_angle)
         self._renderer: ArenaRenderer | None = None
         self._outcome = "uninitialized"
 
@@ -70,8 +72,9 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[Observation, Info]:
         super().reset(seed=seed)
-        self._pose = np.array(self._scenario.start)
+        self._pose = np.array(self._scenario.start, dtype=np.float64)
         self._rate = np.array([0.0, 0.0, self._scenario.start_spin])
+        self._command = np.zeros(3)
         if (options or {}).get("randomize", True):
             self._pose += self.np_random.uniform(-1, 1, size=3) * [0.18, 0.18, 0.15]
             self._rate += self.np_random.uniform(-1, 1, size=3) * [0.16, 0.16, 0.22]
@@ -94,15 +97,15 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
         if action.shape != (3,) or not np.isfinite(action).all():
             raise ValueError("Expected three finite action values (horizontal, vertical, rotation).")
         action = np.clip(action, -1.0, 1.0)
+        self._command = action
         previous_distance = self._distance
         previous_angle_error = abs(self._angle_error)
         final_target = self._target_index == len(self._targets) - 1
 
-        # Exact integration over an interval with a constant command and linear damping.
-        steady_rate = RATE_SCALE * action
-        rate_difference = self._rate - steady_rate
-        self._pose += steady_rate * STEP_SECONDS + rate_difference * DECAY_INTEGRAL
-        self._rate = steady_rate + rate_difference * DECAY
+        # Midpoint rates integrate the constant acceleration over this step exactly.
+        rate_change = DRIVE_GAIN * action * STEP_SECONDS
+        self._pose += (self._rate + 0.5 * rate_change) * STEP_SECONDS
+        self._rate += rate_change
         self._pose[2] = atan2(sin(self._pose[2]), cos(self._pose[2]))
         self._steps += 1
 
@@ -151,6 +154,10 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
         position = self._pose[:2]
         if np.any(position < 0.0) or np.any(position > ARENA_SIZE):
             return "out_of_bounds"
+        if self._dock_body is not None:
+            x, y = self._dock_body
+            if hypot(position[0] - x, position[1] - y) <= DOCK_BODY_RADIUS:
+                return "station_contact"
         if self._scenario.is_route:
             start = self._route_points[self._target_index]
             end = self._targets[self._target_index]
@@ -172,7 +179,7 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
 
     def _observation(self) -> Observation:
         x, y = 2.0 * self._pose[:2] / ARENA_SIZE - 1.0
-        vx, vy, spin = self._rate / RATE_SCALE
+        vx, vy, spin = self._rate / (RATE_SCALE + np.abs(self._rate))
         dx, dy = (self._targets[self._target_index] - self._pose[:2]) / ARENA_SIZE
         heading = self._pose[2]
         error = self._angle_error
@@ -195,6 +202,8 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
             "waypoints_reached": self._target_index + int(success),
             "target": tuple(float(coordinate) for coordinate in self._targets[self._target_index]),
             "distance": self._distance,
+            "speed": hypot(*self._rate[:2]),
+            "heading": float(self._pose[2]),
             "angle_error": self._angle_error,
             "settle_fraction": self._settle_fraction,
             "elapsed_steps": self._steps,
@@ -214,7 +223,7 @@ class PlanarControlEnv(gym.Env[Observation, NDArray[np.float32]]):
 
             self._renderer = ArenaRenderer(self._scenario, self.render_mode, FRAMES_PER_SECOND)
         return self._renderer.draw(
-            self._pose, self._rate, self._target_index, self._settle_fraction, self._outcome
+            self._pose, self._rate, self._command, self._target_index, self._settle_fraction, self._outcome
         )
 
     def close(self) -> None:

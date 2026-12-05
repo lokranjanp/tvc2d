@@ -20,7 +20,9 @@ from .rendering import (
     TARGET,
     TEXT,
     _pixel,
+    flight_readout,
     paint_arena,
+    paint_dock,
     pygame,
 )
 from .scenarios import ARENA_HEIGHT, ARENA_WIDTH, SCENARIOS, STATION_RADIUS, Scenario
@@ -231,6 +233,8 @@ class ScenarioEditor:
         goal = targets[-1]
         if setup.is_route:
             pygame.draw.lines(screen, OUTLINE, False, [start, *targets], width=2)
+        if setup.has_dock:
+            paint_dock(screen, goal, setup.target_angle)
         if setup.stay_near_target:
             pygame.draw.circle(screen, OUTLINE, goal, round(STATION_RADIUS * SCALE), width=2)
         for index, point in enumerate(targets[:-1], start=1):
@@ -253,7 +257,13 @@ class ScenarioEditor:
         for name, tab in TABS.items():
             self._button(tab, TEMPLATE_NAMES[name], active=self._template == name)
         trial = self._trial
-        self._label("Policy playback" if trial else "Edit template", (ARENA.right - 112, 27), MUTED)
+        if trial is None:
+            self._label("Edit flight plan", (ARENA.right - 112, 27), MUTED)
+        else:
+            info = trial.info
+            readout = flight_readout(info["speed"], info["heading"], info["distance"])
+            text = self._font.render(readout, True, TARGET)
+            screen.blit(text, (ARENA.right - text.get_width(), 27))
         if trial is None:
             self._draw_setup()
             help_text = "Drag markers and heading tips."
@@ -293,7 +303,7 @@ class ScenarioEditor:
         pygame.display.init()
         try:
             self._screen = pygame.display.set_mode(EDITOR_SIZE)
-            pygame.display.set_caption("Planar Control | Scenario editor")
+            pygame.display.set_caption("Planar Flight | Test planner")
             pygame.font.init()
             self._font = pygame.font.Font(None, 21)
             self._arena_surface = pygame.Surface(ARENA.size)

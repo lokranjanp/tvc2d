@@ -11,7 +11,7 @@ from .scenarios import SCENARIOS
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Play a scenario or watch a trained policy.")
-    parser.add_argument("scenario", nargs="?", choices=SCENARIOS, default="stabilize")
+    parser.add_argument("scenario", nargs="?", choices=SCENARIOS, default="dock")
     parser.add_argument("--seed", type=int, help="Seed for the sequence of starting states.")
     parser.add_argument("--policy", type=Path, help="Play back this trained policy checkpoint.")
     parser.add_argument("--edit", action="store_true", help="Set up custom scenarios and run the policy.")
@@ -40,10 +40,10 @@ def main() -> None:
         import pygame
 
         if policy is not None:
-            pygame.display.set_caption("Planar Control | Trained policy")
+            pygame.display.set_caption("Planar Flight | Trained policy")
             print("Trained policy active. Press R for another run or Esc to exit.", flush=True)
         else:
-            print("Arrow keys move, Q/E rotate, R restarts, and Esc exits.", flush=True)
+            print("Arrows slide, Q/E turn, Space brakes, R restarts, and Esc exits.", flush=True)
 
         finished = False
         total_reward = 0.0
@@ -62,7 +62,11 @@ def main() -> None:
                 env.render()
                 continue
 
-            if policy is None:
+            if policy is not None:
+                action = policy.act(observation)
+            elif keys[pygame.K_SPACE]:
+                action = np.clip(-6.0 * observation[[2, 3, 6]], -1.0, 1.0)
+            else:
                 action = np.array(
                     [
                         keys[pygame.K_RIGHT] - keys[pygame.K_LEFT],
@@ -71,8 +75,6 @@ def main() -> None:
                     ],
                     dtype=np.float32,
                 )
-            else:
-                action = policy.act(observation)
             observation, reward, terminated, truncated, info = env.step(action)
             total_reward += reward
             finished = terminated or truncated

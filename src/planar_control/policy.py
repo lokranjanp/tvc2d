@@ -10,7 +10,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from .scenarios import ARENA_HEIGHT, ARENA_WIDTH
 
-POLICY_FORMAT = "planar-control-linear-v1"
+POLICY_FORMAT = "planar-control-inertial-v2"
 WEIGHT_COUNT = 4
 
 

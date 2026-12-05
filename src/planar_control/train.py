@@ -11,6 +11,7 @@ from .policy import WEIGHT_COUNT, PlanarPolicy
 from .scenarios import SCENARIOS
 
 HELD_OUT_SEED = 2**32
+SELECTION_SEEDS = range(2**33, 2**33 + 12)
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ def train(
     spread = np.full(WEIGHT_COUNT, 1.25)
     elite_count = max(2, population // 4)
     best_policy = PlanarPolicy(mean)
-    best_reward = -np.inf
+    best_score = (-1, -np.inf)
     total_steps = 0
 
     for generation in range(generations):
@@ -58,9 +59,20 @@ def train(
 
         elite_indices = np.argsort(scores)[-elite_count:]
         winner = int(elite_indices[-1])
-        if scores[winner] > best_reward:
-            best_policy = PlanarPolicy(candidates[winner])
-            best_reward = scores[winner]
+        finalist = PlanarPolicy(candidates[winner])
+        selection_runs = [
+            rollout(env, finalist, selection_seed)
+            for env in environments
+            for selection_seed in SELECTION_SEEDS
+        ]
+        selection_score = (
+            sum(episode.success for episode in selection_runs),
+            sum(episode.reward for episode in selection_runs) / len(selection_runs),
+        )
+        total_steps += sum(episode.steps for episode in selection_runs)
+        if selection_score > best_score:
+            best_policy = finalist
+            best_score = selection_score
         elite = candidates[elite_indices]
         mean = elite.mean(axis=0)
         spread = np.maximum(elite.std(axis=0), 0.15)
@@ -68,6 +80,7 @@ def train(
             f"Generation {generation + 1:02d}/{generations}  "
             f"reward {scores[winner]:6.2f}  "
             f"success {successes[winner]}/{len(environments)}  "
+            f"selection {selection_score[0]}/{len(selection_runs)}  "
             f"total steps {total_steps:,}",
             flush=True,
         )

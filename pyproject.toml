@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tvc2d"
 version = "0.1.0"
-description = "A lightweight Gymnasium benchmark for control in a fictional 2D test arena"
+description = "A lightweight 2D spacecraft preview and Gymnasium flight-control benchmark"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["gymnasium>=1.0,<2", "numpy>=1.24,<3"]

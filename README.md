@@ -1,6 +1,6 @@
-# Planar Control 2D
+# Planar Flight
 
-Train an agent to move and orient a fictional platform in a 2D test arena. Each episode uses one scenario. The platform has independent controls for horizontal motion, vertical motion, and rotation. The arena and drive coefficients use arbitrary units.
+Pilot a small fictional spacecraft through a 2D flight sector, or train an agent to fly it. The craft has independent slide and rotation controls. Releasing the controls lets the craft coast at its current velocity and spin. The sector and drive coefficients use arbitrary units.
 
 ## Run the preview
 
@@ -8,10 +8,10 @@ Use Python 3.10 or newer. From the project directory, run the following commands
 
 ```sh
 python -m pip install -e '.[preview]'
-python -m planar_control follow_path --seed 7
+python -m planar_control dock --seed 7
 ```
 
-Use the arrow keys to move, **Q** and **E** to rotate, **R** to restart, and **Esc** to exit. The amber marker shows the platform and its heading. The gray line from the marker shows its velocity. The teal ring shows the active target.
+Use the arrow keys to accelerate in screen space and **Q** or **E** to rotate. Apply opposite input to slow down or hold **Space** to brake both drift and spin. Press **R** to restart and **Esc** to exit. The HUD shows speed, heading, and range to the active target. The thin teal vector shows velocity, and the short blue trail shows a slide command.
 
 ## Watch the trained policy
 
@@ -40,21 +40,21 @@ Select **Run policy** to start at the exact edited pose. The amber trail shows t
 
 - `stabilize` starts the platform tilted and spinning. Recover its heading and hold still near the center for 0.8 simulated seconds.
 - `follow_path` starts near the bottom of the arena. Follow the shaded corridor through the waypoints in order, then stop and align at the final waypoint for 0.5 seconds.
-- `dock` starts away from the docking marker. Approach it, slow down, and hold the required position and heading for 0.6 seconds.
+- `dock` starts away from the station. Approach its highlighted port, match its heading, and settle for 0.6 seconds. Contact with the station's round hull ends the run.
 - `hover_turn` requires a 90° counterclockwise turn while keeping the platform inside the station circle. Hold the new heading and settle for 0.8 seconds.
 
 At a final target, the settling timer runs while the platform stays within 0.32 arena units of the target, its speed stays at or below 0.23 units per second, its heading error stays within 0.15 radians, and its angular speed stays within 0.25 radians per second. Missing any tolerance resets the timer.
 
 ## Use it for training
 
-Install with `python -m pip install -e .` for headless training. The included trainer uses cross-entropy policy search. It samples candidate weights, runs each candidate in all four scenarios, and updates the sampling distribution from the candidates with the highest mean episode reward. One policy learns four weights from these rollouts and uses the active target in the observation to run any scenario.
+Install with `python -m pip install -e .` for headless training. The trainer uses cross-entropy policy search. It samples candidate weights, runs each candidate in all four scenarios, and updates the sampling distribution from the candidates with the highest mean episode reward. It selects the saved policy by success rate on an additional set of starts. One policy uses the active target in the observation to fly any of the four scenarios.
 
 ```sh
 python -m planar_control.train train --seed 7 --output models/planar_policy.json
 python -m planar_control.train evaluate models/planar_policy.json --episodes 32
 ```
 
-The bundled checkpoint completed all 32 held-out starts in each scenario. Mean simulated completion times were 8.30 seconds for the path, 4.41 for docking, 2.37 for the station turn, and 2.41 for stabilization. The evaluation command reports success, mean reward, and mean episode time per scenario.
+The bundled inertial-flight checkpoint completed all 32 held-out starts in each scenario. Mean simulated completion times were 12.06 seconds for the path, 7.90 for docking, 7.56 for station keeping, and 7.48 for attitude recovery. The evaluation command reports success, mean reward, and mean episode time per scenario.
 
 Pass `PlanarControlEnv` to your Gymnasium-compatible trainer or use the following loop to sample an episode.
 
@@ -75,25 +75,25 @@ while True:
 env.close()
 ```
 
-`reset(seed=...)` reproduces the starting position, heading, and velocities for a given scenario. Pass `options={"randomize": False}` for the nominal start. Episode completion or leaving the arena, route corridor, or station circle sets `terminated`. Reaching the scenario's step limit sets `truncated`. The `info` dict includes the outcome, target coordinates, number of targets reached, distance to the current target, and fraction of the required settling interval completed.
+`reset(seed=...)` reproduces the starting position, heading, and velocities for a given scenario. Pass `options={"randomize": False}` for the nominal start. Episode completion, station contact, or leaving the flight sector, route corridor, or station-keeping zone sets `terminated`. Reaching the scenario's step limit sets `truncated`. The `info` dict includes the outcome, target coordinates, number of targets reached, speed, heading, range to the current target, and fraction of the required settling interval completed.
 
 For video or visual inspection, install the preview extra and use `render_mode="rgb_array"` or `render_mode="human"`. The RGB mode returns a `uint8` image in height, width, channel order. Human mode draws at 20 frames per second.
 
 ### Actions and dynamics
 
-The action vector has three values in `[-1, 1]`, ordered as horizontal drive, vertical drive, and rotation. Positive commands move right, move up, and turn counterclockwise. Finite out-of-range values are clipped. Each action advances a fixed 0.05 simulated seconds. The environment integrates each axis exactly over that interval with constant drive and linear damping, so motion carries over between actions and gradually decays when the drive is released.
+The action vector has three values in `[-1, 1]`, ordered as horizontal drive, vertical drive, and rotation. Positive commands accelerate right, up, and counterclockwise. Finite out-of-range values are clipped. Each action advances a fixed 0.05 simulated seconds at constant acceleration. A zero command preserves the current rates, so the craft continues to drift and turn.
 
 ### Observation and reward
 
 The observation has 13 `float32` values in `[-1, 1]`, in the following order.
 
 1. Horizontal and vertical position, normalized across the arena.
-2. Horizontal and vertical velocity, each scaled by the corresponding full-drive steady-state speed.
+2. Horizontal and vertical velocity, each normalized as `rate / (scale + abs(rate))`.
 3. Sine and cosine of the platform heading.
-4. Angular velocity, scaled by the full-drive steady-state angular speed.
+4. Angular velocity, normalized by the same formula with its own scale.
 5. Horizontal and vertical offset to the active target, divided by the arena width and height.
 6. Sine and cosine of the signed heading error, measured from the current heading to the target heading.
 7. Active target index divided by the number of targets, using a zero-based index.
 8. Fraction of the required settling interval completed.
 
-Rewards favor closing distance to the active target and reducing heading error at the final target. Each step also carries small penalties for distance, elapsed time, and drive effort. Intermediate waypoints award `+2`, successful completion awards `+10`, and leaving a permitted region incurs `-10`.
+Rewards favor closing distance to the active target and reducing heading error at the final target. Each step also carries small penalties for distance, elapsed time, and drive effort. Intermediate waypoints award `+2`, successful completion awards `+10`, and station contact or leaving a permitted region incurs `-10`.
